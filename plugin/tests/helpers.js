@@ -103,11 +103,174 @@ function shouldInterceptUrl(url) {
   return url === 'app://retry';
 }
 
+/**
+ * Simulates Android's `onReceivedError` behavior on FIXED code.
+ *
+ * In the fixed code, when `isMainFrame === true` and the fallbackMode is "html" or "alert",
+ * `handleError()` is called which loads error content into the webView. An explicit `return`
+ * statement after `handleError()` prevents execution from continuing, so the parent
+ * `SystemWebViewClient.onReceivedError()` is NOT invoked and content remains intact.
+ *
+ * This helper models the fixed behavior:
+ * - If isMainFrame is true: calls handleError (sets webViewContent), then returns immediately.
+ *   Parent handler is NOT called, content is NOT overwritten.
+ * - If isMainFrame is false: handleError is NOT called, parent handler fires normally
+ *
+ * @param {object} config
+ * @param {string} config.fallbackMode - "html" or "alert"
+ * @param {boolean} config.isMainFrame - Whether the error is for the main frame
+ * @param {number} config.errorCode - The error code
+ * @param {string} config.failingUrl - The failing URL
+ * @param {string|null} config.tenantErrorHtml - Stored tenant HTML (or null)
+ * @returns {{ webViewContent: string|null, parentHandlerCalled: boolean, handleErrorCalled: boolean }}
+ */
+function simulateOnReceivedError(config) {
+  const { fallbackMode, isMainFrame, errorCode, failingUrl, tenantErrorHtml } = config;
+
+  let webViewContent = null;
+  let parentHandlerCalled = false;
+  let handleErrorCalled = false;
+
+  if (isMainFrame) {
+    // handleError() is called
+    handleErrorCalled = true;
+
+    if (fallbackMode === 'html') {
+      // showErrorPage loads the error HTML content
+      if (tenantErrorHtml && tenantErrorHtml.length > 0) {
+        webViewContent = tenantErrorHtml + RETRY_SCRIPT;
+      } else {
+        webViewContent = 'BUILT_IN_ERROR_PAGE'; // placeholder for the default HTML error page
+      }
+    } else {
+      // showErrorAlert loads a blank dark page + shows dialog
+      webViewContent = 'ALERT_BLANK_PAGE';
+    }
+
+    // FIX: Explicit `return` after handleError() prevents parent handler from firing.
+    // parentHandlerCalled remains false, webViewContent is NOT overwritten.
+    parentHandlerCalled = false;
+  } else {
+    // isMainFrame === false: handleError is NOT called, parent handles sub-resource error
+    parentHandlerCalled = true;
+  }
+
+  return { webViewContent, parentHandlerCalled, handleErrorCalled };
+}
+
+/**
+ * Simulates iOS's `didFailProvisionalNavigation` behavior on FIXED code.
+ *
+ * In the fixed code, after calling `showErrorPage:` or `showErrorAlert:`, the method
+ * does NOT forward the error to `originalNavigationDelegate`. The forwarding block
+ * has been removed because the plugin always handles the error (either HTML page or alert).
+ *
+ * This helper models the fixed behavior:
+ * - Always calls showErrorPage or showErrorAlert (sets webViewContent)
+ * - Does NOT forward to originalNavigationDelegate (content remains intact)
+ *
+ * Note: iOS `didFailProvisionalNavigation` only fires for main-frame navigation failures,
+ * so there is no isMainFrame check needed here.
+ *
+ * @param {object} config
+ * @param {string} config.fallbackMode - "html" or "alert"
+ * @param {number} config.errorCode - The error code
+ * @param {string} config.failingUrl - The failing URL
+ * @param {string|null} config.tenantErrorHtml - Stored tenant HTML (or null)
+ * @returns {{ webViewContent: string|null, parentHandlerCalled: boolean, handleErrorCalled: boolean }}
+ */
+function simulateDidFailProvisionalNavigation(config) {
+  const { fallbackMode, errorCode, failingUrl, tenantErrorHtml } = config;
+
+  let webViewContent = null;
+  let handleErrorCalled = true; // iOS always handles the error in this delegate method
+
+  if (fallbackMode === 'html') {
+    // showErrorPage loads the error HTML content
+    if (tenantErrorHtml && tenantErrorHtml.length > 0) {
+      webViewContent = tenantErrorHtml + RETRY_SCRIPT;
+    } else {
+      webViewContent = 'BUILT_IN_ERROR_PAGE';
+    }
+  } else {
+    // showErrorAlert loads blank dark page + shows dialog
+    webViewContent = 'ALERT_BLANK_PAGE';
+  }
+
+  // FIXED: The forwarding block to originalNavigationDelegate has been removed.
+  // The plugin always handles the error, so no forwarding is needed.
+  let parentHandlerCalled = false;
+  // webViewContent remains intact (not overwritten)
+
+  return { webViewContent, parentHandlerCalled, handleErrorCalled };
+}
+
+/**
+ * Simulates alert mode dispatch: when fallbackMode is "alert" and an error occurs,
+ * the plugin shows a native alert dialog with Connection Error title, a descriptive
+ * message, and a Retry button.
+ *
+ * @param {object} config
+ * @param {number} config.errorCode - The error code
+ * @param {string} config.failingUrl - The URL that failed
+ * @returns {{ dialogShown: boolean, title: string, message: string, retryButton: boolean }}
+ */
+function simulateAlertMode(config) {
+  const { errorCode, failingUrl } = config;
+  return {
+    dialogShown: true,
+    title: 'Connection Error',
+    message: `Unable to load the page. Please check your internet connection and try again.`,
+    retryButton: true
+  };
+}
+
+/**
+ * Simulates the `app://retry` URL interception and navigation to startUrl.
+ * Returns true if the URL was intercepted (i.e., equals "app://retry") and
+ * provides the navigation target.
+ *
+ * @param {string} url - The URL to check
+ * @param {string} [startUrl="https://app.example.com"] - The app's start URL
+ * @returns {{ intercepted: boolean, navigatedTo: string|null }}
+ */
+function simulateRetryNavigation(url, startUrl) {
+  const target = startUrl || 'https://app.example.com';
+  if (url === 'app://retry') {
+    return { intercepted: true, navigatedTo: target };
+  }
+  return { intercepted: false, navigatedTo: null };
+}
+
+/**
+ * Simulates a non-main-frame (sub-resource) error event.
+ * Sub-resource errors should NOT trigger handleError(); they pass through normally.
+ *
+ * @param {object} config
+ * @param {string} config.fallbackMode - "html" or "alert"
+ * @param {number} config.errorCode - The error code
+ * @param {string} config.failingUrl - The failing URL
+ * @returns {{ handleErrorCalled: boolean, parentHandlerCalled: boolean }}
+ */
+function simulateSubResourceError(config) {
+  // Sub-resource errors have isMainFrame = false
+  // handleError is NOT called, parent handler takes care of it normally
+  return {
+    handleErrorCalled: false,
+    parentHandlerCalled: true
+  };
+}
+
 module.exports = {
   MAX_HTML_SIZE,
   RETRY_SCRIPT,
   resolveMode,
   validateAndStoreHtml,
   renderErrorPage,
-  shouldInterceptUrl
+  shouldInterceptUrl,
+  simulateOnReceivedError,
+  simulateDidFailProvisionalNavigation,
+  simulateAlertMode,
+  simulateRetryNavigation,
+  simulateSubResourceError
 };

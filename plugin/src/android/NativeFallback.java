@@ -120,6 +120,7 @@ public class NativeFallback extends CordovaPlugin {
                             String failingUrl = request.getUrl().toString();
 
                             handleError(view, errorCode, errorMessage, failingUrl);
+                            return;
                         }
                     }
                 }
@@ -129,6 +130,7 @@ public class NativeFallback extends CordovaPlugin {
                 public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
                         handleError(view, errorCode, description, failingUrl);
+                        return;
                     }
                 }
             });

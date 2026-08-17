@@ -107,10 +107,6 @@
     } else {
         [self showErrorAlert:error];
     }
-
-    if ([self.originalNavigationDelegate respondsToSelector:@selector(webView:didFailProvisionalNavigation:withError:)]) {
-        [self.originalNavigationDelegate webView:webView didFailProvisionalNavigation:navigation withError:error];
-    }
 }
 
 #pragma mark - Alert Mode (default)

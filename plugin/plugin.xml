@@ -17,7 +17,7 @@
 
   <platform name="ios">
     <config-file target="config.xml" parent="/*">
-      <feature name="NativeFallback">
+      <feature name="NativeFallback"> 
         <param name="ios-package" value="NativeFallback" />
         <param name="onload" value="true" />
       </feature>
